@@ -38,8 +38,11 @@ public partial class UResourceWidget : UUserWidget
 
     public override void PreConstruct(bool isDesignTime)
     {
-        TSoftObjectPtr<UTexture2D> icon = ResourceIcons[_resourceType];
-        ResourceIcon.SetBrushFromLazyTexture(icon);
+        // Avoid CommonUI's zero-size loading indicator during the first Slate prepass.
+        if (ResourceIcons.TryGetValue(_resourceType, out var icon) && icon.LoadSynchronous() is UTexture2D texture)
+        {
+            ResourceIcon.SetBrushFromTexture(texture);
+        }
         base.PreConstruct(isDesignTime);
     }
 

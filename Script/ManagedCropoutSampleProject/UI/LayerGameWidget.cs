@@ -6,7 +6,6 @@ using UnrealSharp;
 using UnrealSharp.Attributes;
 using UnrealSharp.CommonUI;
 using UnrealSharp.Core.Attributes;
-using UnrealSharp.Engine;
 using UnrealSharp.UMG;
 
 namespace ManagedCropoutSampleProject.UI;
@@ -38,12 +37,8 @@ public partial class ULayerGameWidget : UCommonActivatableWidget
     [UProperty(PropertyFlags.EditDefaultsOnly)]
     public partial TSubclassOf<UResourceWidget> ResourceWidgetClass { get; set; }
 
-    private EResourceType _currentResourceType = EResourceType.Food;
-    private FTimerHandle _addResourceTimer;
-
     public override void Construct()
     {
-        InitializeWidget();
         BTN_Pause.BindButtonClickedEvent(OnPaused);
         
         base.Construct();
@@ -65,7 +60,12 @@ public partial class ULayerGameWidget : UCommonActivatableWidget
     void InitializeWidget()
     {
         ResourceContainer.ClearChildren();
-        _addResourceTimer = SystemLibrary.SetTimer(AddResource, 1.0f, true);
+        for (EResourceType type = EResourceType.Food; type < EResourceType.Max; type++)
+        {
+            UResourceWidget resourceWidget = CreateWidget(ResourceWidgetClass);
+            resourceWidget.InitializeFrom(type);
+            ResourceContainer.AddChildToVerticalBox(resourceWidget);
+        }
 
         ACropoutGameMode cropoutGameMode = World.GameModeAs<ACropoutGameMode>();
         cropoutGameMode.OnUpdateVillagers += OnVillagersUpdated;
@@ -110,25 +110,4 @@ public partial class ULayerGameWidget : UCommonActivatableWidget
         BTN_Pause.RenderOpacity = keySwitchType == EInputType.Gamepad ? 1.0f : 0.0f;
     }
 
-    [UFunction]
-    void AddResource()
-    {
-        if (!ResourceWidgetClass.IsValid)
-        {
-            throw new System.Exception("ResourceWidgetClass is not valid");
-        }
-        
-        if (_currentResourceType == EResourceType.Max)
-        {
-            SystemLibrary.ClearAndInvalidateTimerHandle(ref _addResourceTimer);
-        }
-        else
-        {
-            UResourceWidget resourceWidget = CreateWidget(ResourceWidgetClass);
-            resourceWidget.InitializeFrom(_currentResourceType);
-            ResourceContainer.AddChildToVerticalBox(resourceWidget);
-            
-            _currentResourceType++;
-        }
-    }
 }

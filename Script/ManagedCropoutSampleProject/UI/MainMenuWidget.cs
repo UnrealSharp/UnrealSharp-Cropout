@@ -118,6 +118,6 @@ public partial class UMainMenuWidget : UCommonActivatableWidget
     [UFunction]
     private void OnConfirmQuit()
     {
-        SystemLibrary.QuitGame(null, EQuitPreference.Quit, false);
+        SystemLibrary.QuitGame(OwningPlayer, EQuitPreference.Quit, false);
     }
 }

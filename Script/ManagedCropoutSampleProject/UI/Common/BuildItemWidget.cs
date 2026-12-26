@@ -145,18 +145,7 @@ public partial class UBuildItemWidget : UCommonButtonBase
             return;
         }
         
-        _enableBuilding = true;
-        foreach (KeyValuePair<EResourceType, int> costResource in TableData.Cost)
-        {
-            gameMode.CheckResource(costResource.Key, out int newResourceValue);
-            
-            if (newResourceValue <= costResource.Value)
-            {
-                _enableBuilding = false;
-                break;
-            }
-        }
-        
+        _enableBuilding = gameMode.CanAfford(TableData.Cost);
         SetIsInteractionEnabled(_enableBuilding);
     }
 }

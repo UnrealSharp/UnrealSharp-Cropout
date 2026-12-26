@@ -1,7 +1,7 @@
 ﻿using ManagedCropoutSampleProject.Interactable;
-using UnrealSharp;
 using UnrealSharp.AIModule;
 using UnrealSharp.Attributes;
+using UnrealSharp.CoreUObject;
 using UnrealSharp.Engine;
 
 namespace ManagedCropoutSampleProject.AI.Tasks;
@@ -12,16 +12,19 @@ public partial class UProgressConstructionTask : UCropoutBaseTask
     [UProperty(PropertyFlags.EditInstanceOnly)]
     public partial FBlackboardKeySelector TargetBuild { get; set; }
     
-    public override async void ReceiveExecuteAI(AAIController ownerController, APawn controlledPawn)
+    public override void ReceiveExecuteAI(AAIController ownerController, APawn controlledPawn)
     {
         ACropoutVillager villager = (ACropoutVillager) controlledPawn;
         villager.PlayWorkAnim(1.0f);
         
-        await Task.Delay(TimeSpan.FromSeconds(1.0f)).ConfigureWithUnrealContext();
-        
+        WaitForWork(1.0f, CompleteConstructionStep);
+    }
+
+    private void CompleteConstructionStep()
+    {
         AActor foundTarget = UBTFunctionLibrary.GetBlackboardValueAsActor(this, TargetBuild);
 
-        if (foundTarget is not AInteractable interactable)
+        if (!foundTarget.IsValid() || foundTarget is not AInteractable interactable)
         {
             FinishExecute(false);
             return;
@@ -30,7 +33,7 @@ public partial class UProgressConstructionTask : UCropoutBaseTask
         float workTime = interactable.Interact();
         if (workTime <= 0.0f)
         {
-            UBTFunctionLibrary.SetBlackboardValueAsObject(this, TargetBuild, null);
+            UBTFunctionLibrary.ClearBlackboardValue(this, TargetBuild);
         }
 
         FinishExecute(true);

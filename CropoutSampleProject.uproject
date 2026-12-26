@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.6",
+	"EngineAssociation": "5.9",
 	"Category": "Samples",
 	"Description": "",
 	"Modules": [
@@ -11,6 +11,14 @@
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "UnrealSharp",
+			"Enabled": true,
+			"SupportedTargetPlatforms": [
+				"Win64",
+				"Mac"
+			]
+		},
 		{
 			"Name": "GeometryScripting",
 			"Enabled": true

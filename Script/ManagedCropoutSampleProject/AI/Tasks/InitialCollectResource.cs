@@ -3,6 +3,7 @@ using UnrealSharp;
 using UnrealSharp.AIModule;
 using UnrealSharp.Attributes;
 using UnrealSharp.Core;
+using UnrealSharp.CoreUObject;
 using UnrealSharp.Engine;
 
 namespace ManagedCropoutSampleProject.AI.Tasks;
@@ -50,9 +51,13 @@ public partial class UInitialCollectResource : UCropoutBaseTask
         UBTFunctionLibrary.SetBlackboardValueAsName(this, Key_ResourceTag, firstPawnTag);
         UBTFunctionLibrary.SetBlackboardValueAsClass(this, Key_ResourceClass, typeof(AResource));
 
-        if (controlledPawn is ACropoutVillager villager)
+        if (controlledPawn is ACropoutVillager { Target: { } target } && target.IsValid())
         {
-            UBTFunctionLibrary.SetBlackboardValueAsObject(this, Key_Resource, villager.Target);
+            UBTFunctionLibrary.SetBlackboardValueAsObject(this, Key_Resource, target);
+        }
+        else
+        {
+            UBTFunctionLibrary.ClearBlackboardValue(this, Key_Resource);
         }
         
         AInteractable townHall = UGameplayStatics.GetActorOfClass(TownHallClass);

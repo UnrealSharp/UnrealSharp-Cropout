@@ -1,4 +1,4 @@
-﻿using ManagedCropoutSampleProject.AI;
+using ManagedCropoutSampleProject.AI;
 using ManagedCropoutSampleProject.Core.GameMode;
 using ManagedCropoutSampleProject.Core.Save;
 using ManagedCropoutSampleProject.Interactable;
@@ -106,10 +106,8 @@ public partial class ACropoutPlayer : APawn, IPlayer
 
     private TSubclassOf<AInteractable> _targetSpawnClass;
     private IDictionary<EResourceType, int>? _resourceCost;
-    public AInteractable? Spawn;
+    public AInteractable? BuildPreview { get; private set; }
     
-    private bool _canDrop;
-
     private AActor? _villagerAction;
     private AActor? _selected;
     
@@ -167,12 +165,13 @@ public partial class ACropoutPlayer : APawn, IPlayer
     [UFunction]
     void Build_Move_Completed(FInputActionValue value, float f, float arg3, UInputAction arg4)
     {
-        if (Spawn == null)
+        if (BuildPreview == null)
         {
             return;
         }
         
-        Spawn.SetActorLocation(ConvertToSteppedPos(Spawn.ActorLocation), false, out _, false);
+        BuildPreview.SetActorLocation(ConvertToSteppedPos(BuildPreview.ActorLocation), false, out _, false);
+        UpdatePlacementIndicator(BuildPreview.ActorLocation);
     }
 
     [UFunction]
@@ -313,7 +312,7 @@ public partial class ACropoutPlayer : APawn, IPlayer
     [UFunction]
     void UpdatePath()
     {
-        if (_selected == null)
+        if (_selected == null || _targetEffectComponent == null)
         {
             SystemLibrary.ClearAndInvalidateTimerHandle(ref _updatePathHandle);
             return;
@@ -321,7 +320,7 @@ public partial class ACropoutPlayer : APawn, IPlayer
         
         UNavigationPath newPath = UNavigationSystemV1.FindPathToLocationSynchronously(PlayerCollision.WorldLocation, _selected.ActorLocation);
         
-        if (newPath.PathPoints.Count == 0)
+        if (newPath == null || newPath.PathPoints.Count == 0)
         {
             return;
         }
@@ -389,28 +388,8 @@ public partial class ACropoutPlayer : APawn, IPlayer
             return;
         }
         
-        AActor? newHoveredActor = null;
-        
-        for (int i = 0; i < overlappingActors.Count; i++)
-        {
-            if (i == 0)
-            {
-                newHoveredActor = overlappingActors[i];
-                continue;
-            }
-            
-            FVector playerCollisionLocation = PlayerCollision.WorldLocation;
-            if (FVector.Distance(overlappingActors[i].ActorLocation, playerCollisionLocation) 
-                <FVector.Distance(playerCollisionLocation, overlappingActors[i].ActorLocation))
-            {
-                newHoveredActor = overlappingActors[i];
-            }
-        }
-        
-        if (!Equals(newHoveredActor, HoveredActor))
-        {
-            HoveredActor = newHoveredActor;
-        }
+        FVector playerCollisionLocation = PlayerCollision.WorldLocation;
+        HoveredActor = overlappingActors.MinBy(actor => FVector.Distance(actor.ActorLocation, playerCollisionLocation));
     }
 
     [UFunction]
@@ -658,9 +637,9 @@ public partial class ACropoutPlayer : APawn, IPlayer
             return;
         }
         
-        if (Spawn == null)
+        if (BuildPreview == null)
         {
-            LogCropout.LogError("Spawn is null when trying to create build overlay");
+            LogCropout.LogError("BuildPreview is null when trying to create build overlay");
             return;
         }
         
@@ -677,7 +656,7 @@ public partial class ACropoutPlayer : APawn, IPlayer
         SpawnOverlay.RelativeScale3D = new FVector(5.0f);
         SpawnOverlay.SetCollisionProfileName("NoCollision");
         
-        SpawnOverlay.AttachToComponent(Spawn.Mesh, FName.None, EAttachmentRule.SnapToTarget,
+        SpawnOverlay.AttachToComponent(BuildPreview.Mesh, FName.None, EAttachmentRule.SnapToTarget,
             EAttachmentRule.KeepWorld, EAttachmentRule.KeepWorld, true);
         
         
@@ -686,7 +665,7 @@ public partial class ACropoutPlayer : APawn, IPlayer
 
     void UpdateBuildAsset()
     {
-        if (Spawn == null)
+        if (BuildPreview == null)
         {
             return;
         }
@@ -697,25 +676,36 @@ public partial class ACropoutPlayer : APawn, IPlayer
         }
         
         FVector targetLocation = ConvertToSteppedPos(intersection);
-        FVector newLocation = MathLibrary.VInterpTo(Spawn.ActorLocation, targetLocation, UGameplayStatics.WorldDeltaSeconds.ToFloat(), 10.0f);
-        Spawn.SetActorLocation(newLocation, false, out _, false);
-        
-        Spawn.GetOverlappingActors(out IList<AInteractable> overlappingInteractables);
-        _canDrop = overlappingInteractables.Count == 0 && CornersInNav();
+        FVector newLocation = MathLibrary.VInterpTo(BuildPreview.ActorLocation, targetLocation, UGameplayStatics.WorldDeltaSeconds.ToFloat(), 10.0f);
+        BuildPreview.SetActorLocation(newLocation, false, out _, false);
+        UpdatePlacementIndicator(targetLocation);
+    }
 
+    private bool CanPlaceBuilding()
+    {
+        if (BuildPreview == null)
+        {
+            return false;
+        }
+        BuildPreview.GetOverlappingActors(out IList<AInteractable> overlappingInteractables);
+        return overlappingInteractables.Count == 0 && CornersInNav();
+    }
+
+    private void UpdatePlacementIndicator(FVector targetLocation)
+    {
         FLinearColor color;
         color.R = targetLocation.X.ToFloat();
         color.G = targetLocation.Y.ToFloat();
         color.B = targetLocation.Z.ToFloat();
-        color.A = _canDrop ? 1.0f : 0.0f;
+        color.A = CanPlaceBuilding() ? 1.0f : 0.0f;
         MaterialLibrary.SetVectorParameterValue(CropoutMaterialCollection, "Target Position", color);
     }
 
     bool CornersInNav()
     {
-        if (Spawn == null)
+        if (BuildPreview == null)
         {
-            LogCropout.LogError("Spawn is null when trying to check corners in nav");
+            LogCropout.LogError("BuildPreview is null when trying to check corners in nav");
             return false;
         }
         
@@ -725,7 +715,7 @@ public partial class ACropoutPlayer : APawn, IPlayer
                 new List<AActor>(), EDrawDebugTrace.None, out hitResults, true);
         }
         
-        SystemLibrary.GetComponentBounds(Spawn.Box, out FVector origin, out FVector extent, out float radius);
+        SystemLibrary.GetComponentBounds(BuildPreview.Box, out FVector origin, out FVector extent, out float radius);
         
         double multipliedX = extent.X * 1.05f;
         double multipliedY = extent.Y * 1.05f;
@@ -757,8 +747,8 @@ public partial class ACropoutPlayer : APawn, IPlayer
         }
         
         start = origin;
-        start.X += multipliedY;
-        start.Y += multipliedX * -1;
+        start.X += multipliedX;
+        start.Y -= multipliedY;
         start.Z = 100;
         
         end = start;
@@ -770,8 +760,8 @@ public partial class ACropoutPlayer : APawn, IPlayer
         }
         
         start = origin;
-        start.X += multipliedY * -1;
-        start.Y += multipliedX * -1;
+        start.X -= multipliedX;
+        start.Y -= multipliedY;
         start.Z = 100;
         
         end = start;
@@ -798,37 +788,42 @@ public partial class ACropoutPlayer : APawn, IPlayer
         _targetSpawnClass = targetClass;
         _resourceCost = resourceCost;
 
-        if (Spawn != null && Spawn.IsValid())
-        {
-            Spawn.DestroyActor();
-        }
+        DestroySpawn();
         
         FTransform spawnTransform = new FTransform
         {
             Location = ActorLocation
         };
         
-        Spawn = SpawnActor(targetClass, spawnTransform);
-        Spawn.PlacementMode();
+        BuildPreview = SpawnActor(targetClass, spawnTransform);
+        BuildPreview.PlacementMode();
         CreateBuildOverlay();
     }
 
     public void SpawnBuildTarget()
     {
-        if (!_canDrop)
+        if (BuildPreview == null || _resourceCost == null || !CanPlaceBuilding())
         {
-            return;
-        }
-        
-        if (Spawn == null)
-        {
-            LogCropout.LogError("Spawn is null when trying to spawn build target");
             return;
         }
 
-        AInteractable interactable = SpawnActor(_targetSpawnClass, Spawn.ActorTransform);
+        ACropoutGameMode gameMode = World.GameModeAs<ACropoutGameMode>();
+        if (!gameMode.CanAfford(_resourceCost))
+        {
+            return;
+        }
+
+        AInteractable interactable = SpawnActor(_targetSpawnClass, BuildPreview.ActorTransform);
         interactable.SetProgressionState(0);
-        RemoveResources();
+        foreach (var cost in _resourceCost)
+        {
+            gameMode.RemoveTargetResource(cost);
+        }
+        if (!gameMode.CanAfford(_resourceCost))
+        {
+            gameMode.RemoveCurrentActiveWidget();
+            DestroySpawn();
+        }
         
         IGameInstance gameInstance = World.GameInstanceAs<UCropoutGameInstance>();
         gameInstance.UpdateAllInteractables();
@@ -837,54 +832,21 @@ public partial class ACropoutPlayer : APawn, IPlayer
 
     public void RotateSpawn()
     {
-        if (Spawn == null)
+        if (BuildPreview == null)
         {
             return;
         }
         
-        Spawn.SetActorRotation(Spawn.ActorRotation + new FRotator(0.0f, 90.0f, 0.0f), false);
+        BuildPreview.SetActorRotation(BuildPreview.ActorRotation + new FRotator(0.0f, 90.0f, 0.0f), false);
+        UpdatePlacementIndicator(BuildPreview.ActorLocation);
     }
     
     public void DestroySpawn()
     {
-        if (Spawn == null || SpawnOverlay == null)
-        {
-            throw new NullReferenceException("Spawn or SpawnOverlay is null");
-        }
-        
-        Spawn.DestroyActor();
-        SpawnOverlay.DestroyComponent(this);
-    }
-
-    private void RemoveResources()
-    {
-        if (_resourceCost == null)
-        {
-            LogCropout.LogError("Resource cost is null when trying to remove resources");
-            return;
-        }
-        
-        ACropoutGameMode gameMode = World.GameModeAs<ACropoutGameMode>();
-        foreach (KeyValuePair<EResourceType, int> resourceCost in _resourceCost)
-        {
-            gameMode.RemoveTargetResource(resourceCost);
-        }
-
-        IDictionary<EResourceType, int> currentResources = gameMode.GetCurrentResources();
-        
-        foreach (KeyValuePair<EResourceType, int> resource in _resourceCost)
-        {
-            int value = currentResources[resource.Key];
-            
-            if (value >= resource.Value)
-            {
-                continue;
-            }
-            
-            gameMode.RemoveCurrentActiveWidget();
-            DestroySpawn();
-            break;
-        }
+        SpawnOverlay?.DestroyComponent(this);
+        SpawnOverlay = null;
+        BuildPreview?.DestroyActor();
+        BuildPreview = null;
     }
 
     public void SwitchBuildMode(bool switchBuildMode)

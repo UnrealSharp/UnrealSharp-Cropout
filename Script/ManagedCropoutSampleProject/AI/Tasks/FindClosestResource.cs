@@ -46,7 +46,7 @@ public partial class UFindClosestResource : UCropoutBaseTask
     {
         AActor foundActor = UBTFunctionLibrary.GetBlackboardValueAsActor(this, Target);
 
-        if (foundActor != null)
+        if (foundActor != null && foundActor.IsValid())
         {
             FinishExecute(true);
             return;
@@ -96,28 +96,39 @@ public partial class UFindClosestResource : UCropoutBaseTask
             return;
         }
         
-        bool pathFound = false;
-
         AActor nearestActor = UBTFunctionLibrary.GetBlackboardValueAsActor(this, NearestTo);
+        if (nearestActor == null)
+        {
+            FinishExecute(false);
+            return;
+        }
         FVector nearestLocation = nearestActor.ActorLocation;
+        FVector pathStart = ownerActor is AAIController { ControlledPawn: { } pawn }
+            ? pawn.ActorLocation : ownerActor.ActorLocation;
         
-        for (int i = foundActors.Count - 1; i >= 0; i--)
+        while (foundActors.Count > 0)
         {
             AActor nearestActorItr = UGameplayStatics.FindNearestActor(nearestLocation, foundActors, out _);
-            UNavigationPath navigationPath = UNavigationSystemV1.FindPathToActorSynchronously(nearestLocation, nearestActorItr, 100);
-
-            if (navigationPath.IsPartial())
+            if (nearestActorItr == null)
             {
-                foundActors.RemoveAt(i);
-            }
-            else
-            {
-                pathFound = true;
-                UBTFunctionLibrary.SetBlackboardValueAsObject(this, Target, nearestActorItr);
                 break;
             }
+            // Rank by distance to the town, but test the route from the villager to the edge of the obstacle.
+            nearestActorItr.GetActorBounds(true, out _, out FVector extent);
+            if (UNavigationSystemV1.ProjectPointToNavigation(nearestActorItr.ActorLocation,
+                    out FVector end, null!, default, extent * 2))
+            {
+                UNavigationPath path = UNavigationSystemV1.FindPathToLocationSynchronously(pathStart, end);
+                if (path != null && path.IsValid() && !path.IsPartial())
+                {
+                    UBTFunctionLibrary.SetBlackboardValueAsObject(this, Target, nearestActorItr);
+                    FinishExecute(true);
+                    return;
+                }
+            }
+            foundActors.Remove(nearestActorItr);
         }
         
-        FinishExecute(pathFound);
+        FinishExecute(false);
     }
 }

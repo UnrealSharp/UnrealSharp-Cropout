@@ -1,5 +1,4 @@
 ﻿using ManagedCropoutSampleProject.Interactable;
-using UnrealSharp;
 using UnrealSharp.AIModule;
 using UnrealSharp.Attributes;
 using UnrealSharp.Core;
@@ -15,7 +14,7 @@ public partial class UFarmingTask : UCropoutBaseTask
 
     private FName _tagState;
 
-    public override async void ReceiveExecuteAI(AAIController ownerController, APawn controlledPawn)
+    public override void ReceiveExecuteAI(AAIController ownerController, APawn controlledPawn)
     {
         AActor cropActor = UBTFunctionLibrary.GetBlackboardValueAsActor(this, Crop);
         
@@ -27,7 +26,7 @@ public partial class UFarmingTask : UCropoutBaseTask
 
         if (!cropActor.ActorHasTag("Ready") && !cropActor.ActorHasTag("Harvest"))
         {
-            UBTFunctionLibrary.SetBlackboardValueAsObject(this, Crop, null);
+            UBTFunctionLibrary.ClearBlackboardValue(this, Crop);
             FinishExecute(true);
             return;
         }
@@ -48,15 +47,18 @@ public partial class UFarmingTask : UCropoutBaseTask
         }
         
         villager.PlayWorkAnim(duration);
-        await Task.Delay(TimeSpan.FromSeconds(duration)).ConfigureWithUnrealContext();
+        WaitForWork(duration, CompleteFarmingStep);
+    }
 
+    private void CompleteFarmingStep()
+    {
         if (_tagState == "Harvest")
         {
             FinishExecute(false);
         }
         else
         {
-            UBTFunctionLibrary.SetBlackboardValueAsObject(this, Crop, null);
+            UBTFunctionLibrary.ClearBlackboardValue(this, Crop);
             FinishExecute(true);
         }
     }

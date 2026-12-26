@@ -185,6 +185,11 @@ public partial class AInteractable : AActor
 
     private void RemoveOverlappingInteractables()
     {
+        if (ActorHasTag("PlacementMode"))
+        {
+            return;
+        }
+
         GetOverlappingActors<AInteractable>(out IList<AInteractable> actors);
         FVector myLocation = ActorLocation;
         

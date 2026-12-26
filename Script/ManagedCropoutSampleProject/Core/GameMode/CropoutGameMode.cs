@@ -61,11 +61,17 @@ public partial class ACropoutGameMode : AGameModeBase, IResourceInterface
     public override void BeginPlay()
     {
         base.BeginPlay();
-        CreateGameHud();
-        
         UCropoutGameInstance gameInstance = World.GameInstanceAs<UCropoutGameInstance>();
-        gameInstance.UpdateAllResources(Resources);
-        
+        if (gameInstance.HasSave)
+        {
+            Resources.Clear();
+            foreach (KeyValuePair<EResourceType, int> resource in gameInstance.SaveObject.Resources)
+            {
+                Resources.Add(resource.Key, resource.Value);
+            }
+        }
+
+        CreateGameHud();
         InitializeSpawnerReference();
 
         AIslandGenActor genActor = UGameplayStatics.GetActorOfClass<AIslandGenActor>();
@@ -87,12 +93,6 @@ public partial class ACropoutGameMode : AGameModeBase, IResourceInterface
         {
             SpawnLoadedInteractables(gameInstance);
             
-            Resources.Clear();
-            foreach (KeyValuePair<EResourceType, int> resource in Resources)
-            {
-                Resources.Add(resource.Key, resource.Value);
-            }
-            
             _spawner.SpawnMeshOnly();
             SpawnLoadedVillagers(gameInstance);
             
@@ -100,6 +100,8 @@ public partial class ACropoutGameMode : AGameModeBase, IResourceInterface
         }
         else
         {
+            gameInstance.UpdateAllResources(Resources);
+            _spawner.spawningCompleted += gameInstance.UpdateAllInteractables;
             BeginSpawning();
             UAudioModulationStatics.SetGlobalControlBusMixValue(CropoutMusicBus, 1.0f, 0.0f);
         }
@@ -129,11 +131,12 @@ public partial class ACropoutGameMode : AGameModeBase, IResourceInterface
             FVector spawnLocation = savedVillager.Transform;
             spawnLocation.Z = 42.0f;
             
-            ACropoutVillager villager = (ACropoutVillager) AIHelperLibrary.SpawnAIFromClass(VillagerClass.As<APawn>(), null, spawnLocation, FRotator.ZeroRotator);
+            ACropoutVillager villager = SpawnVillagerAt(spawnLocation);
             villager.ChangeJob(savedVillager.Task);
         }
         
-        OnUpdateVillagers.Invoke(gameInstance.SaveObject.Villagers.Count);
+        VillagerCount = gameInstance.SaveObject.Villagers.Count;
+        OnUpdateVillagers.Invoke(VillagerCount);
         gameInstance.UpdateAllResources(Resources);
     }
 
@@ -216,8 +219,15 @@ public partial class ACropoutGameMode : AGameModeBase, IResourceInterface
         spawnLocation.Z = 0.0f;
 
         UNavigationSystemV1.GetRandomReachablePointInRadius(spawnLocation, out FVector vector, 500.0f);
-        AIHelperLibrary.SpawnAIFromClass(VillagerClass.As<APawn>(), null, vector, FRotator.ZeroRotator);
+        SpawnVillagerAt(vector);
         VillagerCount++;
+    }
+
+    private ACropoutVillager SpawnVillagerAt(FVector location)
+    {
+        // UE accepts an optional behavior tree. ChangeJob selects it after spawning.
+        return (ACropoutVillager) AIHelperLibrary.SpawnAIFromClass(VillagerClass.As<APawn>(), null!,
+            location, FRotator.ZeroRotator);
     }
     
     public void StopMusic()
@@ -229,8 +239,9 @@ public partial class ACropoutGameMode : AGameModeBase, IResourceInterface
     {
         if (Resources.TryGetValue(resource.Key, out int currentAmount))
         {
-            Resources[resource.Key] = currentAmount - resource.Value;
+            Resources[resource.Key] = Math.Max(0, currentAmount - resource.Value);
             OnResourceChanged.Invoke(resource.Key, Resources[resource.Key]);
+            World.GameInstanceAs<UCropoutGameInstance>().UpdateAllResources(Resources);
         }
         
         if (Resources.TryGetValue(EResourceType.Food, out int foodAmount) && foodAmount == 0)
@@ -246,7 +257,8 @@ public partial class ACropoutGameMode : AGameModeBase, IResourceInterface
 
     public void AddResource(KeyValuePair<EResourceType, int> resource)
     {
-        Resources[resource.Key] += resource.Value;
+        Resources.TryGetValue(resource.Key, out int currentAmount);
+        Resources[resource.Key] = currentAmount + resource.Value;
         OnResourceChanged.Invoke(resource.Key, Resources[resource.Key]);
         World.GameInstanceAs<UCropoutGameInstance>().UpdateAllResources(Resources);
     }
@@ -267,6 +279,19 @@ public partial class ACropoutGameMode : AGameModeBase, IResourceInterface
     public void AddUI(TSubclassOf<UCommonActivatableWidget> widget)
     {
         GameWidget.AddStackItem(widget);
+    }
+
+    public bool CanAfford(IDictionary<EResourceType, int> costs)
+    {
+        foreach (var cost in costs)
+        {
+            CheckResource(cost.Key, out int amount);
+            if (amount < cost.Value)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     public bool CheckResource(EResourceType resourceType, out int amount)

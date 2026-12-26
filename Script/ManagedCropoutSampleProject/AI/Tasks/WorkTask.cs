@@ -1,6 +1,5 @@
 ﻿using ManagedCropoutSampleProject.Core.GameMode;
 using ManagedCropoutSampleProject.Interactable;
-using UnrealSharp;
 using UnrealSharp.AIModule;
 using UnrealSharp.Attributes;
 using UnrealSharp.CoreUObject;
@@ -51,7 +50,7 @@ public partial class UWorkTask : UCropoutBaseTask
         StartTakingResources(controlledPawn, takeFromActor, giveToActor, interactable);
     }
 
-    async void StartTakingResources(APawn controlledPawn, AActor takeFromActor, AActor giveToActor, AInteractable interactable)
+    void StartTakingResources(APawn controlledPawn, AActor takeFromActor, AActor giveToActor, AInteractable interactable)
     {
         Interactable = interactable;
         Interactable.PlayWobble(controlledPawn.ActorLocation);
@@ -65,15 +64,18 @@ public partial class UWorkTask : UCropoutBaseTask
         
         villager.PlayWorkAnim(delay);
 
-        await Task.Delay(TimeSpan.FromSeconds(delay)).ConfigureWithUnrealContext();
-        
-        if (giveToActor is not IResourceInterface giveToInterface)
+        WaitForWork(delay, () => CompleteCollection(takeFromActor, giveToActor));
+    }
+
+    private void CompleteCollection(AActor takeFromActor, AActor giveToActor)
+    {
+        if (!giveToActor.IsValid() || giveToActor is not IResourceInterface giveToInterface)
         {
             FinishExecute(false);
             return;
         }
         
-        if (takeFromActor is not IResourceInterface takeFromInterface)
+        if (!takeFromActor.IsValid() || takeFromActor is not IResourceInterface takeFromInterface)
         {
             FinishExecute(false);
             return;

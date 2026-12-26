@@ -125,17 +125,14 @@ public partial class ACropoutVillager : APawn, IVillager, IResourceInterface
         CurrentJob = newJob;
         FJobs job = JobsDataTable.FindRow<FJobs>(CurrentJob);
         
-        if (Tags.IndexOf(newJob) == -1)
-        {
-            Tags.Add(newJob);
-        }
-        
         Tags.Clear();
         Tags.Add(newJob);
         
         ResetJobState();
-        AssignVisuals(job);
+        AssignVisuals(job, ++_jobRevision);
     }
+
+    private int _jobRevision;
 
     public float PlayDeliverAnim()
     {
@@ -149,16 +146,28 @@ public partial class ACropoutVillager : APawn, IVillager, IResourceInterface
         SetToolMesh(TargetTool);
     }
 
-    private async void PlayVillagerAnim(UAnimMontage montage, float length)
+    private FTimerHandle _montageTimer;
+
+    private void PlayVillagerAnim(UAnimMontage montage, float length)
     {
+        SystemLibrary.ClearAndInvalidateTimerHandle(ref _montageTimer);
         UPlayMontageCallbackProxy playMontage = UPlayMontageCallbackProxy.CreateProxyObjectForPlayMontage(SkeletalMesh, montage, 1.0f);
         playMontage.OnInterrupted += OnMontageFinished;
         playMontage.OnCompleted += OnMontageFinished;
-        
-        await Task.Delay(TimeSpan.FromSeconds(length)).ConfigureWithUnrealContext();
-        
-        UAnimInstance animInstance = SkeletalMesh.AnimInstance;
-        animInstance.Montage_StopGroupByName(0, "DefaultGroup");
+        _montageTimer = SystemLibrary.SetTimer(StopVillagerAnim, length, false);
+    }
+
+    [UFunction]
+    private void StopVillagerAnim()
+    {
+        SkeletalMesh.AnimInstance.Montage_StopGroupByName(0, "DefaultGroup");
+    }
+
+    public override void EndPlay(EEndPlayReason endPlayReason)
+    {
+        _jobRevision++;
+        SystemLibrary.ClearAndInvalidateTimerHandle(ref _montageTimer);
+        base.EndPlay(endPlayReason);
     }
 
     [UFunction]
@@ -174,15 +183,13 @@ public partial class ACropoutVillager : APawn, IVillager, IResourceInterface
 
     public void ReturnToDefaultBT()
     {
-        throw new NotImplementedException();
+        Target = null;
+        ChangeJob("Idle");
     }
 
     void ResetJobState()
     {
-        Hat.SkeletalMesh = null;
         Hat.SetVisibility(false);
-        
-        SetToolMesh(null);
         
         StopJob();
     }
@@ -197,7 +204,7 @@ public partial class ACropoutVillager : APawn, IVillager, IResourceInterface
         Hat.SetCustomPrimitiveDataFloat(0, rand.Next());
     }
 
-    async void AssignVisuals(FJobs jobInfo)
+    async void AssignVisuals(FJobs jobInfo, int revision)
     {
         List<FSoftObjectPath> softObjectPaths = new List<FSoftObjectPath>(4);
         softObjectPaths.Add(jobInfo.BehaviorTree.SoftObjectPath);
@@ -206,6 +213,10 @@ public partial class ACropoutVillager : APawn, IVillager, IResourceInterface
         softObjectPaths.Add(jobInfo.Tool.SoftObjectPath);
         
        await softObjectPaths.LoadAsync();
+       if (revision != _jobRevision || !this.IsValid())
+       {
+           return;
+       }
        
        if (jobInfo.BehaviorTree.SoftObjectPath.Object is UBehaviorTree behaviorTree)
        {
@@ -221,8 +232,15 @@ public partial class ACropoutVillager : APawn, IVillager, IResourceInterface
            
            ActiveBehaviorTree = behaviorTree;
 
-           UBlackboardComponent? blackboardComponent = AIHelperLibrary.GetBlackboard(controller);
-           blackboardComponent.SetValueAsObject("Target", Target);
+           UBlackboardComponent blackboardComponent = AIHelperLibrary.GetBlackboard(controller);
+           if (Target != null)
+           {
+               blackboardComponent.SetValueAsObject("Target", Target);
+           }
+           else
+           {
+               blackboardComponent.ClearValue("Target");
+           }
        }
        
        if (jobInfo.WorkAnim.SoftObjectPath.Object is UAnimMontage workAnim)
@@ -253,11 +271,14 @@ public partial class ACropoutVillager : APawn, IVillager, IResourceInterface
     void StopJob()
     {
         SetToolMesh(null);
-        SkeletalMesh.AnimInstance.Montage_StopGroupByName(0, "DefaultGroup");
+        SystemLibrary.ClearAndInvalidateTimerHandle(ref _montageTimer);
+        StopVillagerAnim();
 
         AAIController controller = AIHelperLibrary.GetAIController(this);
         if (controller != null)
         {
+            // Gathering different resources reuses the same tree. Abort its old task before restarting it.
+            controller.BrainComponent?.StopLogic("Villager changed jobs");
             controller.StopMovement();
         }
         
@@ -308,7 +329,6 @@ public partial class ACropoutVillager : APawn, IVillager, IResourceInterface
         }
         else
         {
-            Tool.SetStaticMesh(null);
             Tool.SetVisibility(false);
         }
     }

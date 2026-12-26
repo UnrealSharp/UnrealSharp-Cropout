@@ -1,4 +1,4 @@
-﻿using ManagedCropoutSampleProject.Core;
+using ManagedCropoutSampleProject.Core;
 using UnrealSharp;
 using UnrealSharp.Attributes;
 using UnrealSharp.CommonUI;
@@ -85,12 +85,12 @@ public partial class UBuildConfirmWidget : UCommonActivatableWidget
     {
         ACropoutPlayer pawn = (ACropoutPlayer) OwningPlayerController.ControlledPawn;
         
-        if (pawn.Spawn == null)
+        if (pawn.BuildPreview == null)
         {
             return FVector2D.Zero;
         }
         
-        UGameplayStatics.ProjectWorldToScreen(OwningPlayerController, pawn.Spawn.ActorLocation, out FVector2D screenPosition, true);
+        UGameplayStatics.ProjectWorldToScreen(OwningPlayerController, pawn.BuildPreview.ActorLocation, out FVector2D screenPosition, true);
 
         double viewportScale = UWidgetLayoutLibrary.ViewportScale.ToDouble();
         FVector2D viewportSize = UWidgetLayoutLibrary.ViewportSize;

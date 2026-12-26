@@ -55,9 +55,10 @@ public partial class UCropoutGameInstance : UGameInstance, IGameInstance, IPlaye
 
     void LoadGame()
     {
-        if (UGameplayStatics.DoesSaveGameExist("SAVE", 0))
+        if (UGameplayStatics.DoesSaveGameExist("SAVE", 0) &&
+            UGameplayStatics.LoadGameFromSlot("SAVE", 0) is UCropoutSaveObject saved && IsComplete(saved))
         {
-            SaveObject = (UCropoutSaveObject) UGameplayStatics.LoadGameFromSlot("SAVE", 0);
+            SaveObject = saved;
             HasSave = true;
         }
         else
@@ -127,6 +128,11 @@ public partial class UCropoutGameInstance : UGameInstance, IGameInstance, IPlaye
 
         foreach (AInteractable interactable in interactables)
         {
+            if (interactable.ActorHasTag("PlacementMode"))
+            {
+                continue;
+            }
+
             FInteractableSaveData entry;
             entry.Transform = interactable.ActorTransform;
             entry.Type = interactable.Class;
@@ -151,8 +157,17 @@ public partial class UCropoutGameInstance : UGameInstance, IGameInstance, IPlaye
         SaveGame();
     }
 
+    private static bool IsComplete(UCropoutSaveObject save) =>
+        save.Villagers.Count > 0 && save.Interactables.Count > 0 && save.Resources.Count > 0;
+
     public void SaveGame()
     {
+        // Resources, villagers and buildings are populated in separate spawning callbacks.
+        if (!IsComplete(SaveObject))
+        {
+            return;
+        }
+
         UAsyncActionHandleSaveGame saveGameAction =
             UAsyncActionHandleSaveGame.AsyncSaveGameToSlot(SaveObject, "SAVE", 0);
         saveGameAction.Completed += OnSaved;
@@ -162,7 +177,10 @@ public partial class UCropoutGameInstance : UGameInstance, IGameInstance, IPlaye
     [UFunction]
     public void OnSaved(USaveGame saveGame, bool success)
     {
-        HasSave = true;
+        if (success && saveGame == SaveObject && IsComplete(SaveObject))
+        {
+            HasSave = true;
+        }
     }
 
     [UFunction(FunctionFlags.BlueprintCallable)]
@@ -177,6 +195,11 @@ public partial class UCropoutGameInstance : UGameInstance, IGameInstance, IPlaye
         UAudioModulationStatics.SetGlobalControlBusMixValue(MusicStopBus, 0.0f, 0.0f);
 
         Audio = UGameplayStatics.CreateSound2D(sound, volume, 1.0f, 0.0f, null, persist);
+        if (Audio == null)
+        {
+            return;
+        }
+
         Audio.Play(0.0f);
         _musicPlaying = true;
     }

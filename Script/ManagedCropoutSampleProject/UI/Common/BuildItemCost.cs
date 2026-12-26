@@ -22,9 +22,9 @@ public partial class UBuildItemCostWidget : UUserWidget
     
     public void InitializeFromResourceCost(KeyValuePair<EResourceType, int> resourceCost)
     {
-        if (ResourceIcons.TryGetValue(resourceCost.Key, out TSoftObjectPtr<UTexture2D> value))
+        if (ResourceIcons.TryGetValue(resourceCost.Key, out var icon) && icon.LoadSynchronous() is UTexture2D texture)
         {
-            C_Icon.SetBrushFromLazyTexture(value);
+            C_Icon.SetBrushFromTexture(texture);
         }
         
         C_Cost.Text = resourceCost.Value.ToString();
