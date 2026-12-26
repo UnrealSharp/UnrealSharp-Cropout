@@ -1,6 +1,5 @@
 using ManagedCropoutSampleProject.AI;
 using ManagedCropoutSampleProject.Core.GameMode;
-using ManagedCropoutSampleProject.Core.Save;
 using ManagedCropoutSampleProject.Interactable;
 using UnrealSharp;
 using UnrealSharp.Attributes;
@@ -815,18 +814,14 @@ public partial class ACropoutPlayer : APawn, IPlayer
 
         AInteractable interactable = SpawnActor(_targetSpawnClass, BuildPreview.ActorTransform);
         interactable.SetProgressionState(0);
-        foreach (var cost in _resourceCost)
-        {
-            gameMode.RemoveTargetResource(cost);
-        }
-        if (!gameMode.CanAfford(_resourceCost))
+        // Spending the last food pushes the loss screen onto the same widget stack.
+        if (!gameMode.CanAfford(_resourceCost, quantity: 2))
         {
             gameMode.RemoveCurrentActiveWidget();
             DestroySpawn();
         }
         
-        IGameInstance gameInstance = World.GameInstanceAs<UCropoutGameInstance>();
-        gameInstance.UpdateAllInteractables();
+        gameMode.PayForBuilding(_resourceCost);
         UpdateBuildAsset();
     }
 

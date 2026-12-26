@@ -237,13 +237,37 @@ public partial class ACropoutGameMode : AGameModeBase, IResourceInterface
 
     public void RemoveTargetResource(KeyValuePair<EResourceType, int> resource)
     {
+        if (DeductResource(resource))
+        {
+            World.GameInstanceAs<UCropoutGameInstance>().UpdateAllResources(Resources);
+        }
+        CheckFoodSupply();
+    }
+
+    public void PayForBuilding(IDictionary<EResourceType, int> costs)
+    {
+        foreach (var cost in costs)
+        {
+            DeductResource(cost);
+        }
+
+        World.GameInstanceAs<UCropoutGameInstance>().UpdateAllResources(Resources, includeInteractables: true);
+        CheckFoodSupply();
+    }
+
+    private bool DeductResource(KeyValuePair<EResourceType, int> resource)
+    {
         if (Resources.TryGetValue(resource.Key, out int currentAmount))
         {
             Resources[resource.Key] = Math.Max(0, currentAmount - resource.Value);
             OnResourceChanged.Invoke(resource.Key, Resources[resource.Key]);
-            World.GameInstanceAs<UCropoutGameInstance>().UpdateAllResources(Resources);
+            return true;
         }
-        
+        return false;
+    }
+
+    private void CheckFoodSupply()
+    {
         if (Resources.TryGetValue(EResourceType.Food, out int foodAmount) && foodAmount == 0)
         {
             EndGame(false);
@@ -281,12 +305,12 @@ public partial class ACropoutGameMode : AGameModeBase, IResourceInterface
         GameWidget.AddStackItem(widget);
     }
 
-    public bool CanAfford(IDictionary<EResourceType, int> costs)
+    public bool CanAfford(IDictionary<EResourceType, int> costs, int quantity = 1)
     {
         foreach (var cost in costs)
         {
             CheckResource(cost.Key, out int amount);
-            if (amount < cost.Value)
+            if (amount < (long)cost.Value * quantity)
             {
                 return false;
             }

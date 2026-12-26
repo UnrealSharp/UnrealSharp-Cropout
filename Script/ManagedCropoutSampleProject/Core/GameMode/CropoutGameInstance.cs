@@ -45,6 +45,8 @@ public partial class UCropoutGameInstance : UGameInstance, IGameInstance, IPlaye
     
     public bool HasSave { get; private set; }
     private bool _musicPlaying;
+    private bool _saveInFlight;
+    private bool _savePending;
     public float[] SoundMixes { get; } = [1.0f, 1.0f];
 
     public override void Init()
@@ -122,6 +124,12 @@ public partial class UCropoutGameInstance : UGameInstance, IGameInstance, IPlaye
 
     public void UpdateAllInteractables()
     {
+        CaptureInteractables();
+        SaveGame();
+    }
+
+    private void CaptureInteractables()
+    {
         SaveObject.Interactables.Clear();
 
         UGameplayStatics.GetAllActorsOfClass<AInteractable>(out IList<AInteractable> interactables);
@@ -141,11 +149,9 @@ public partial class UCropoutGameInstance : UGameInstance, IGameInstance, IPlaye
             
             SaveObject.Interactables.Add(entry);
         }
-        
-        SaveGame();
     }
 
-    public void UpdateAllResources(TMap<EResourceType, int> resources)
+    public void UpdateAllResources(TMap<EResourceType, int> resources, bool includeInteractables = false)
     {
         SaveObject.Resources.Clear();
         
@@ -153,7 +159,12 @@ public partial class UCropoutGameInstance : UGameInstance, IGameInstance, IPlaye
         {
             SaveObject.Resources.Add(resource.Key, resource.Value);
         }
-        
+
+        if (includeInteractables)
+        {
+            CaptureInteractables();
+        }
+
         SaveGame();
     }
 
@@ -168,15 +179,31 @@ public partial class UCropoutGameInstance : UGameInstance, IGameInstance, IPlaye
             return;
         }
 
+        // Coalesce changes to SaveObject while the previous snapshot is being written.
+        if (_saveInFlight)
+        {
+            _savePending = true;
+            return;
+        }
+
         UAsyncActionHandleSaveGame saveGameAction =
             UAsyncActionHandleSaveGame.AsyncSaveGameToSlot(SaveObject, "SAVE", 0);
         saveGameAction.Completed += OnSaved;
+        _saveInFlight = true;
         saveGameAction.Activate();
     }
 
     [UFunction]
     public void OnSaved(USaveGame saveGame, bool success)
     {
+        _saveInFlight = false;
+        if (_savePending)
+        {
+            _savePending = false;
+            SaveGame();
+            return;
+        }
+
         if (success && saveGame == SaveObject && IsComplete(SaveObject))
         {
             HasSave = true;
@@ -212,6 +239,7 @@ public partial class UCropoutGameInstance : UGameInstance, IGameInstance, IPlaye
 
     public void ClearSave(bool clearSeed)
     {
+        _savePending = false;
         SaveObject.ClearSave();
 
         if (clearSeed)

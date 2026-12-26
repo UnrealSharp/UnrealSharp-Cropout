@@ -22,7 +22,8 @@ public partial class ACrop : AResource
     public override void SetProgressionState(float state)
     {
         base.SetProgressionState(state);
-        SetReady();
+        // Placement and loading own the snapshot while the crop is being initialized.
+        RefreshCrop();
     }
 
     public override void ConstructionScript()
@@ -77,6 +78,12 @@ public partial class ACrop : AResource
     [UFunction]
     private void SetReady()
     {
+        RefreshCrop();
+        World.GameInstanceAs<UCropoutGameInstance>().UpdateAllInteractables();
+    }
+
+    private void RefreshCrop()
+    {
         bool isReadyToHarvest = MeshList.Count - 1 == (int) float.Floor(ProgressionState);
         FName tag = isReadyToHarvest ? "Harvest" : "Ready";
 
@@ -93,8 +100,6 @@ public partial class ACrop : AResource
         Mesh.SetStaticMesh(MeshList[meshIndex]);
         Mesh.RelativeScale3D = FVector.One;
 
-        UCropoutGameInstance gameInstance = World.GameInstanceAs<UCropoutGameInstance>();
-        gameInstance.UpdateAllInteractables();
         PopFarmPlot();
     }
 
