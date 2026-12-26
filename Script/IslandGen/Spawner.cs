@@ -118,10 +118,14 @@ public partial class ASpawner : AActor
     }
 
     private APawn? _gatherer;
+    private FRandomStream _resourceStream;
+    private readonly List<FVector> _resourceLocations = new();
 
     public void SpawnRandom(APawn? gatherer = null)
     {
         _gatherer = gatherer;
+        _resourceStream = Seed;
+        _resourceLocations.Clear();
         StartWaitSpawn();
     }
 
@@ -182,15 +186,18 @@ public partial class ASpawner : AActor
 
     private void SpawnAssets(TSubclassOf<AActor> actor, FSpawnerData data)
     {
+        // Six 100-unit deposits cover the 500-unit monument cost plus a reserve.
+        const int villageDeposits = 6;
+        int placed = 0;
         for (int i = 0; i < data.BiomeCount; i++)
         {
             UNavigationSystemV1.GetRandomLocationInNavigableRadius(FVector.Zero, out FVector vector, 10000.0f,
                 NavigationData);
 
-            int spawns = MathLibrary.RandomIntInRange(Seed, 1, data.SpawnPerBiome);
+            int spawns = _resourceStream.RandRange(1, data.SpawnPerBiome);
             for (int j = 0; j < spawns; j++)
             {
-                if (!TryResourceLocation(vector, data.BiomeScale, out FVector randomLocation))
+                if (!TryResourceLocation(vector, data.BiomeScale, placed < villageDeposits, out FVector randomLocation))
                 {
                     LogIslandGen.Log("No reachable location for resource");
                     continue;
@@ -205,20 +212,34 @@ public partial class ASpawner : AActor
                 double scaleXYZ = MathLibrary.RandomFloatInRange(1, data.ScaleRange + 1);
                 spawnTransform.Scale = new FVector(scaleXYZ);
 
-                SpawnActor(actor, spawnTransform);
+                AActor resource = SpawnActor(actor, spawnTransform);
+                if (resource != null)
+                {
+                    placed++;
+                    _resourceLocations.Add(resource.ActorLocation);
+                }
             }
         }
     }
 
-    private bool TryResourceLocation(FVector center, float radius, out FVector location)
+    private bool TryResourceLocation(FVector center, float radius, bool nearVillage, out FVector location)
     {
         // EdgePadding keeps assets inland but may include islands disconnected from the village.
-        // Keep the original biome layout when possible, then resample across the island.
-        for (int attempt = 0; attempt < 32; attempt++)
+        // Use the gatherer's navigation mesh for the initial supply and as a fallback
+        // when a biome lies on another island. Keep the town centre clear for building.
+        for (int attempt = 0; attempt < 48; attempt++)
         {
-            if (!UNavigationSystemV1.GetRandomLocationInNavigableRadius(
-                    attempt < 3 ? center : FVector.Zero, out location,
-                    attempt < 3 ? radius : 10000.0f, NavigationData))
+            if (_gatherer != null && (nearVillage || attempt >= 8))
+            {
+                FVector origin = _gatherer.ActorLocation;
+                float range = nearVillage && attempt < 24 ? 2400.0f : 10000.0f;
+                if (!UNavigationSystemV1.GetRandomReachablePointInRadius(origin, out location, range)
+                    || FVector.Distance(origin, location) < 800)
+                {
+                    continue;
+                }
+            }
+            else if (!UNavigationSystemV1.GetRandomLocationInNavigableRadius(center, out location, radius, NavigationData))
             {
                 continue;
             }
@@ -226,6 +247,12 @@ public partial class ASpawner : AActor
             if (_gatherer == null)
             {
                 return true;
+            }
+
+            FVector candidate = location;
+            if (_resourceLocations.Any(other => FVector.Distance(other, candidate) < 320))
+            {
+                continue;
             }
 
             UNavigationPath path = UNavigationSystemV1.FindPathToLocationSynchronously(
