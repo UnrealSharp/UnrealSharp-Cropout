@@ -14,28 +14,38 @@ public partial class UProgressConstructionTask : UCropoutBaseTask
     
     public override void ReceiveExecuteAI(AAIController ownerController, APawn controlledPawn)
     {
-        ACropoutVillager villager = (ACropoutVillager) controlledPawn;
-        villager.PlayWorkAnim(1.0f);
-        
-        WaitForWork(1.0f, CompleteConstructionStep);
-    }
-
-    private void CompleteConstructionStep()
-    {
-        AActor foundTarget = UBTFunctionLibrary.GetBlackboardValueAsActor(this, TargetBuild);
-
-        if (!foundTarget.IsValid() || foundTarget is not AInteractable interactable)
+        AActor target = UBTFunctionLibrary.GetBlackboardValueAsActor(this, TargetBuild);
+        if (controlledPawn is not ACropoutVillager villager || target is not ABuilding building ||
+            !building.IsValid() || !building.ActorHasTag("Build"))
         {
             FinishExecute(false);
             return;
         }
 
-        float workTime = interactable.Interact();
-        if (workTime <= 0.0f)
-        {
-            UBTFunctionLibrary.ClearBlackboardValue(this, TargetBuild);
-        }
+        ContinueConstruction(villager, building);
+    }
 
-        FinishExecute(true);
+    private void ContinueConstruction(ACropoutVillager villager, ABuilding building)
+    {
+        villager.PlayWorkAnim(1.0f);
+        WaitForWork(1.0f, () =>
+        {
+            if (!villager.IsValid() || !building.IsValid() ||
+                UBTFunctionLibrary.GetBlackboardValueAsActor(this, TargetBuild) != building)
+            {
+                FinishExecute(false);
+                return;
+            }
+
+            // Another builder may have finished between work ticks.
+            if (building.ActorHasTag("Build") && building.Interact() > 0)
+            {
+                ContinueConstruction(villager, building);
+                return;
+            }
+
+            UBTFunctionLibrary.ClearBlackboardValue(this, TargetBuild);
+            FinishExecute(true);
+        });
     }
 }

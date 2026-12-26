@@ -117,8 +117,11 @@ public partial class ASpawner : AActor
         StartWaitSpawn();
     }
 
-    public void SpawnRandom()
+    private APawn? _gatherer;
+
+    public void SpawnRandom(APawn? gatherer = null)
     {
+        _gatherer = gatherer;
         StartWaitSpawn();
     }
 
@@ -187,8 +190,11 @@ public partial class ASpawner : AActor
             int spawns = MathLibrary.RandomIntInRange(Seed, 1, data.SpawnPerBiome);
             for (int j = 0; j < spawns; j++)
             {
-                UNavigationSystemV1.GetRandomLocationInNavigableRadius(vector, out var randomLocation, data.BiomeScale,
-                    NavigationData);
+                if (!TryResourceLocation(vector, data.BiomeScale, out FVector randomLocation))
+                {
+                    LogIslandGen.Log("No reachable location for resource");
+                    continue;
+                }
 
                 FTransform spawnTransform = new FTransform();
                 spawnTransform.Location = randomLocation;
@@ -202,6 +208,36 @@ public partial class ASpawner : AActor
                 SpawnActor(actor, spawnTransform);
             }
         }
+    }
+
+    private bool TryResourceLocation(FVector center, float radius, out FVector location)
+    {
+        // EdgePadding keeps assets inland but may include islands disconnected from the village.
+        // Keep the original biome layout when possible, then resample across the island.
+        for (int attempt = 0; attempt < 32; attempt++)
+        {
+            if (!UNavigationSystemV1.GetRandomLocationInNavigableRadius(
+                    attempt < 3 ? center : FVector.Zero, out location,
+                    attempt < 3 ? radius : 10000.0f, NavigationData))
+            {
+                continue;
+            }
+
+            if (_gatherer == null)
+            {
+                return true;
+            }
+
+            UNavigationPath path = UNavigationSystemV1.FindPathToLocationSynchronously(
+                _gatherer.ActorLocation, location, _gatherer);
+            if (path != null && path.IsValid() && !path.IsPartial())
+            {
+                return true;
+            }
+        }
+
+        location = FVector.Zero;
+        return false;
     }
 
     private void SpawnInstance(UInstancedStaticMeshComponent meshComponent, float radius, int biomeCount, int maxSpawn)

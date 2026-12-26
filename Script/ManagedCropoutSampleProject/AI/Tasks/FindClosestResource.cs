@@ -42,7 +42,7 @@ public partial class UFindClosestResource : UCropoutBaseTask
     [UProperty(PropertyFlags.EditInstanceOnly), Category("Tag")]
     partial bool UseBlackBoardTag { get; set; }
     
-    public override void ReceiveExecute(AActor ownerActor)
+    public override void ReceiveExecuteAI(AAIController ownerController, APawn controlledPawn)
     {
         AActor foundActor = UBTFunctionLibrary.GetBlackboardValueAsActor(this, Target);
 
@@ -103,8 +103,16 @@ public partial class UFindClosestResource : UCropoutBaseTask
             return;
         }
         FVector nearestLocation = nearestActor.ActorLocation;
-        FVector pathStart = ownerActor is AAIController { ControlledPawn: { } pawn }
-            ? pawn.ActorLocation : ownerActor.ActorLocation;
+        // A villager's capsule centre can be above the default navmesh search height.
+        FVector feet = controlledPawn.ActorLocation;
+        controlledPawn.GetActorBounds(true, out _, out FVector pawnExtent);
+        feet.Z -= pawnExtent.Z;
+        if (!UNavigationSystemV1.ProjectPointToNavigation(feet, out FVector pathStart,
+                null!, default, new FVector(200, 200, 300)))
+        {
+            FinishExecute(false);
+            return;
+        }
         
         while (foundActors.Count > 0)
         {
@@ -115,10 +123,12 @@ public partial class UFindClosestResource : UCropoutBaseTask
             }
             // Rank by distance to the town, but test the route from the villager to the edge of the obstacle.
             nearestActorItr.GetActorBounds(true, out _, out FVector extent);
+            FVector searchExtent = extent * 2;
+            searchExtent.Z = Math.Max(searchExtent.Z, 300);
             if (UNavigationSystemV1.ProjectPointToNavigation(nearestActorItr.ActorLocation,
-                    out FVector end, null!, default, extent * 2))
+                    out FVector end, null!, default, searchExtent))
             {
-                UNavigationPath path = UNavigationSystemV1.FindPathToLocationSynchronously(pathStart, end);
+                UNavigationPath path = UNavigationSystemV1.FindPathToLocationSynchronously(pathStart, end, controlledPawn);
                 if (path != null && path.IsValid() && !path.IsPartial())
                 {
                     UBTFunctionLibrary.SetBlackboardValueAsObject(this, Target, nearestActorItr);

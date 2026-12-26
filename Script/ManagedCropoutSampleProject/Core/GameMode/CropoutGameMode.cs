@@ -170,7 +170,7 @@ public partial class ACropoutGameMode : AGameModeBase, IResourceInterface
             return;
         }
         
-        _spawner.SpawnRandom();
+        _spawner.SpawnRandom(UGameplayStatics.GetActorOfClass<ACropoutVillager>());
     }
 
     private void CreateGameHud()
