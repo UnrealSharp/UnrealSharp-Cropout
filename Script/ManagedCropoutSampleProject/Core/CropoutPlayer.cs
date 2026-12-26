@@ -202,29 +202,32 @@ public partial class ACropoutPlayer : APawn, IPlayer
     [UFunction]
     void VillagerMode_Canceled(FInputActionValue value, float f, float arg3, UInputAction arg4)
     {
-        VillagerMode_Completed(value, f, arg3, arg4);
+        EndVillagerDrag(null);
     }
     
     [UFunction]
     void VillagerMode_Completed(FInputActionValue value, float f, float arg3, UInputAction arg4)
     {
-        RemoveMappingContext(DragMoveMappingContext);
+        EndVillagerDrag(_villagerAction);
+    }
 
-        if (_villagerAction != null && _villagerAction.IsValid() && _selected is IVillager villager)
-        {
-            villager.Action(_villagerAction);
-            
-            SystemLibrary.ClearAndInvalidateTimerHandle(ref _updatePathHandle);
-            
-            if (_targetEffectComponent != null)
-            {
-                _targetEffectComponent.DestroyComponent(this);
-            }
-            
-            _selected = null;
-        }
-        
+    private void EndVillagerDrag(AActor? target)
+    {
+        AActor? selected = _selected;
+        _selected = null;
         _villagerAction = null;
+        RemoveMappingContext(DragMoveMappingContext);
+        SystemLibrary.ClearAndInvalidateTimerHandle(ref _updatePathHandle);
+        if (_targetEffectComponent != null && _targetEffectComponent.IsValid())
+        {
+            _targetEffectComponent.DestroyComponent(this);
+        }
+        _targetEffectComponent = null;
+
+        if (target != null && target.IsValid() && selected is IVillager villager && selected.IsValid())
+        {
+            villager.Action(target);
+        }
     }
 
     [UFunction]
@@ -311,9 +314,9 @@ public partial class ACropoutPlayer : APawn, IPlayer
     [UFunction]
     void UpdatePath()
     {
-        if (_selected == null || _targetEffectComponent == null)
+        if (_selected == null || !_selected.IsValid() || _targetEffectComponent == null || !_targetEffectComponent.IsValid())
         {
-            SystemLibrary.ClearAndInvalidateTimerHandle(ref _updatePathHandle);
+            EndVillagerDrag(null);
             return;
         }
         
@@ -345,7 +348,12 @@ public partial class ACropoutPlayer : APawn, IPlayer
 
     public override void ActorEndOverlap(AActor otherActor)
     {
-         GetOverlappingActors<AActor>(out var overlappingActors);
+        if (_villagerAction == otherActor)
+        {
+            _villagerAction = null;
+        }
+
+        GetOverlappingActors<AActor>(out var overlappingActors);
 
         if (overlappingActors.Count == 0)
         {
@@ -853,6 +861,7 @@ public partial class ACropoutPlayer : APawn, IPlayer
         
         if (switchBuildMode)
         {
+            EndVillagerDrag(null);
             AddMappingContext(BuildModeMappingContext);
             RemoveMappingContext(VillagerModeMappingContext);
         }
